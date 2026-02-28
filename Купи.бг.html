@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>купи.бг</title>
+
+<style>
+body{font-family:Arial;background:#0f172a;color:white;margin:0;}
+header{display:flex;justify-content:space-between;padding:20px;background:#1e293b;}
+.products{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px;padding:20px;}
+.card{background:#1e293b;padding:15px;border-radius:10px;text-align:center;}
+button{padding:8px 12px;border:none;border-radius:6px;cursor:pointer;}
+.buy{background:#22c55e;color:white;}
+.delete{background:#ef4444;color:white;}
+.cart{position:fixed;bottom:20px;right:20px;background:#22c55e;padding:15px;border-radius:20px;cursor:pointer;}
+.admin{display:none;background:#020617;padding:20px;}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);justify-content:center;align-items:center;}
+.box{background:#1e293b;padding:20px;border-radius:10px;width:300px;position:relative;}
+.close{position:absolute;right:10px;top:10px;background:red;color:white;border:none;border-radius:50%;width:25px;height:25px;}
+input{width:100%;padding:8px;margin-top:5px;margin-bottom:10px;border:none;border-radius:5px;}
+textarea{width:100%;padding:8px;margin-bottom:10px;border-radius:6px;border:none;}
+.order{background:#020617;padding:10px;margin-top:10px;border-radius:8px;}
+.report{position:fixed;bottom:20px;left:20px;background:#f59e0b;padding:15px;border-radius:50%;cursor:pointer;font-size:20px;}
+.reportBox textarea{width:100%;height:80px;border:none;border-radius:6px;padding:8px;margin-bottom:10px;}
+.logout{background:#ef4444;color:white;margin-left:10px;}
+</style>
+</head>
+
+<body>
+
+<header>
+<div>купи.бг</div>
+<div>
+<input id="adminPass" placeholder="админ код">
+<button onclick="adminLogin()">OK</button>
+<button class="logout" onclick="logout()">Изход</button>
+</div>
+</header>
+
+<div style="padding:20px">
+<button onclick="showRegister()">Регистрация</button>
+<button onclick="showLogin()">Вход</button>
+</div>
+
+<section class="products" id="products"></section>
+
+<div class="cart" onclick="showCart()">🛒 (<span id="cartCount">0</span>)</div>
+<div class="report" onclick="showReport()">🚩</div>
+
+<!-- Регистрация -->
+<div class="modal" id="registerModal">
+<div class="box">
+<button class="close" onclick="closeRegister()">X</button>
+<h3>Регистрация</h3>
+<input id="regName" placeholder="Три имена">
+<input id="regPhone" placeholder="Телефон">
+<button onclick="register()">Регистрация</button>
+</div>
+</div>
+
+<!-- Вход -->
+<div class="modal" id="loginModal">
+<div class="box">
+<button class="close" onclick="closeLogin()">X</button>
+<h3>Вход</h3>
+<input id="loginPhone" placeholder="Телефон">
+<button onclick="login()">Вход</button>
+</div>
+</div>
+
+<!-- Количка -->
+<div class="modal" id="cartModal">
+<div class="box">
+<button class="close" onclick="closeCart()">X</button>
+<h3>Количка</h3>
+<div id="cartItems"></div>
+<h4>Общо: <span id="total">0</span> €</h4>
+<button onclick="checkout()">Поръчай</button>
+</div>
+</div>
+
+<!-- Сигнал -->
+<div class="modal" id="reportModal">
+<div class="box reportBox">
+<button class="close" onclick="closeReport()">X</button>
+<h3>Подай сигнал</h3>
+<textarea id="reportText" placeholder="Напиши сигнала..."></textarea>
+<button onclick="sendReport()">Изпрати</button>
+</div>
+</div>
+
+<!-- Админ -->
+<section class="admin" id="adminPanel">
+<h2>Админ панел</h2>
+
+<input id="pName" placeholder="Име продукт">
+<input id="pPrice" placeholder="Цена €">
+<button onclick="addProduct()">Добави</button>
+
+<h3>Поръчки</h3>
+<button onclick="showOrders()">Покажи</button>
+<div id="orders"></div>
+
+<h3>Сигнали</h3>
+<button onclick="showReports()">Покажи сигнали</button>
+<div id="reportsList"></div>
+
+</section>
+
+<script>
+
+let products=JSON.parse(localStorage.getItem("products"))||[];
+let cart=JSON.parse(localStorage.getItem("cart"))||[];
+let users=JSON.parse(localStorage.getItem("users"))||[];
+let orders=JSON.parse(localStorage.getItem("orders"))||[];
+let reports=JSON.parse(localStorage.getItem("reports"))||[];
+let currentUser=JSON.parse(localStorage.getItem("currentUser"))||null;
+
+let isAdmin=false;
+
+function save(){
+localStorage.setItem("products",JSON.stringify(products));
+localStorage.setItem("cart",JSON.stringify(cart));
+localStorage.setItem("users",JSON.stringify(users));
+localStorage.setItem("orders",JSON.stringify(orders));
+localStorage.setItem("reports",JSON.stringify(reports));
+}
+
+function renderProducts(){
+let html="";
+products.forEach((p,i)=>{
+html+=`
+<div class="card">
+<h3>${p.name}</h3>
+<p>${p.price} €</p>
+<button class="buy" onclick="addCart(${i})">Купи</button>
+${isAdmin?`<button class="delete" onclick="deleteProduct(${i})">Изтрий</button>`:""}
+</div>`;
+});
+document.getElementById("products").innerHTML=html;
+}
+
+function addProduct(){
+let name=document.getElementById("pName").value;
+let price=document.getElementById("pPrice").value;
+if(!name||!price)return;
+products.push({name,price});
+save();
+renderProducts();
+}
+
+function deleteProduct(i){
+products.splice(i,1);
+save();
+renderProducts();
+}
+
+function addCart(i){
+cart.push(products[i]);
+save();
+updateCart();
+}
+
+function updateCart(){
+document.getElementById("cartCount").innerText=cart.length;
+}
+
+function showCart(){
+document.getElementById("cartModal").style.display="flex";
+let html="";
+let total=0;
+
+cart.forEach((c,index)=>{
+total+=Number(c.price);
+html+=`
+<div style="display:flex;justify-content:space-between;margin-bottom:5px;">
+<span>${c.name} - ${c.price} €</span>
+<button onclick="removeFromCart(${index})" style="background:red;color:white;">❌</button>
+</div>`;
+});
+
+document.getElementById("cartItems").innerHTML=html;
+document.getElementById("total").innerText=total;
+}
+
+function removeFromCart(index){
+cart.splice(index,1);
+save();
+showCart();
+updateCart();
+}
+
+function closeCart(){
+document.getElementById("cartModal").style.display="none";
+}
+
+function checkout(){
+if(!currentUser){
+alert("Трябва да влезете");
+return;
+}
+
+orders.push({
+name:currentUser.name,
+phone:currentUser.phone,
+items:[...cart],
+date:new Date().toLocaleString()
+});
+
+cart=[];
+save();
+updateCart();
+alert("Поръчката е изпратена");
+closeCart();
+}
+
+function showRegister(){document.getElementById("registerModal").style.display="flex";}
+function closeRegister(){document.getElementById("registerModal").style.display="none";}
+function showLogin(){document.getElementById("loginModal").style.display="flex";}
+function closeLogin(){document.getElementById("loginModal").style.display="none";}
+
+function register(){
+let name=document.getElementById("regName").value.trim();
+let phone=document.getElementById("regPhone").value.trim();
+if(name.split(" ").length<3){alert("Напишете трите си имена");return;}
+if(phone==""){alert("Напишете телефон");return;}
+users.push({name,phone});
+save();
+alert("Регистрацията е успешна");
+closeRegister();
+}
+
+function login(){
+let phone=document.getElementById("loginPhone").value;
+let user=users.find(u=>u.phone==phone);
+
+if(user){
+currentUser=user;
+localStorage.setItem("currentUser",JSON.stringify(user));
+alert("Влязохте успешно");
+closeLogin();
+}else{
+alert("Няма такъв потребител");
+}
+}
+
+function logout(){
+currentUser=null;
+localStorage.removeItem("currentUser");
+alert("Излязохте");
+}
+
+function adminLogin(){
+let pass=document.getElementById("adminPass").value;
+if(pass==="0899123432"){
+isAdmin=true;
+document.getElementById("adminPanel").style.display="block";
+renderProducts();
+}
+}
+
+function showOrders(){
+let html="";
+orders.forEach((o,index)=>{
+let items="";
+o.items.forEach(i=>{items+=`${i.name} (${i.price} €)<br>`;});
+html+=`
+<div class="order">
+<b>${o.name}</b><br>
+Телефон: ${o.phone}<br>
+Дата: ${o.date}<br>
+${items}
+<button onclick="deleteOrder(${index})" style="background:red;color:white;margin-top:5px;">Изтрий поръчка</button>
+</div>`;
+});
+document.getElementById("orders").innerHTML=html;
+}
+
+function deleteOrder(index){
+orders.splice(index,1);
+save();
+showOrders();
+}
+
+function showReport(){
+if(!currentUser){
+alert("Трябва да влезете за да подадете сигнал");
+return;
+}
+document.getElementById("reportModal").style.display="flex";
+}
+
+function closeReport(){
+document.getElementById("reportModal").style.display="none";
+}
+
+function sendReport(){
+let text=document.getElementById("reportText").value.trim();
+if(text==""){alert("Напиши сигнал");return;}
+
+reports.push({
+text:text,
+user:currentUser.name,
+phone:currentUser.phone,
+date:new Date().toLocaleString()
+});
+
+save();
+alert("Сигналът е изпратен");
+document.getElementById("reportText").value="";
+closeReport();
+}
+
+function showReports(){
+let html="";
+reports.forEach((r,index)=>{
+html+=`
+<div class="order">
+<b>Потребител:</b> ${r.user}<br>
+<b>Телефон:</b> ${r.phone}<br>
+<b>Дата:</b> ${r.date}<br>
+<b>Сигнал:</b><br>
+${r.text}<br>
+<button onclick="deleteReport(${index})" style="background:red;color:white;margin-top:5px;">Изтрий сигнал</button>
+</div>`;
+});
+document.getElementById("reportsList").innerHTML=html;
+}
+
+function deleteReport(index){
+reports.splice(index,1);
+save();
+showReports();
+}
+
+renderProducts();
+updateCart();
+
+</script>
+
+</body>
+</html>
